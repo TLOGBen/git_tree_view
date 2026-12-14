@@ -1,0 +1,10 @@
+{
+  "name": "gitree",
+  "version": "0.1.0",
+  "description": "Grow a tree from any git repo's history and look into its branches, leaves and diffs.",
+  "type": "module",
+  "private": true,
+  "bin": { "gitree": "gitree.mjs" },
+  "files": ["gitree.mjs", "tree.html"],
+  "engines": { "node": ">=18" }
+}

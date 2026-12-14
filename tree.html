@@ -1,0 +1,810 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>gitree</title>
+<style>
+  :root { --ink: #3b2f25; --rule: #cdbfa6; --card: #fffaf0; --hot: #c8442f; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #f1eedc; color: var(--ink);
+    font-family: "Noto Serif TC", "Source Han Serif TC", "Songti TC", "PMingLiU", serif; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: default; }
+  #name { position: fixed; left: 28px; top: 22px; font-size: 14px; letter-spacing: .3em; opacity: .55; }
+  #season { position: fixed; right: 36px; top: 10px; font-size: 120px; line-height: 1; opacity: .09; user-select: none; transition: right .6s; }
+  body.cut #season { right: calc(var(--cardw) + 60px); }
+  body.deep #season { right: calc(var(--widew) + 60px); }
+  #story { position: fixed; left: 28px; bottom: 26px; max-width: 62vw; transition: opacity .4s; }
+  body.cut #story { opacity: .35; }
+  #date { font-size: 26px; letter-spacing: .08em; }
+  #subj { font-size: 14px; opacity: .7; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #hint { position: fixed; left: 28px; top: 48px; font-size: 12px; opacity: .4; letter-spacing: .1em; transition: opacity .4s; }
+  body.cut #hint { opacity: 0; }
+  #tip { position: fixed; display: none; pointer-events: none; max-width: 360px; padding: 6px 10px;
+    font-size: 12px; background: #fffaf0ee; border: 1px solid var(--rule); border-radius: 3px; }
+  #name, #season, #story, #hint { pointer-events: none; }
+  #empty { padding: 40px; }
+
+  /* 標本籤：切進一根枝時出現 */
+  #card { position: fixed; top: 26px; right: 26px; max-height: calc(100% - 52px); box-sizing: border-box; width: var(--cardw); display: flex; flex-direction: column;
+    background: var(--card); border: 1px solid var(--rule); box-shadow: 5px 7px 0 rgba(59,47,37,.07);
+    padding: 34px 22px 14px; transform: translateX(calc(100% + 40px)) rotate(1.5deg); opacity: 0;
+    transition: transform .6s cubic-bezier(.2,.9,.3,1), opacity .4s, width .45s cubic-bezier(.2,.9,.3,1); }
+  #card.on { transform: none; opacity: 1; }
+  #card::before { content: ""; position: absolute; top: 12px; left: 50%; width: 10px; height: 10px; margin-left: -5px;
+    border-radius: 50%; border: 1px solid var(--rule); background: #f1eedc; }
+  #card::after { content: ""; position: absolute; inset: 5px; border: 1px solid #cdbfa655; pointer-events: none; }
+  #cardKind { font-size: 12px; letter-spacing: .35em; opacity: .55; }
+  #cardTitle { margin: 6px 0 8px; font-size: 20px; font-weight: 600; line-height: 1.45; letter-spacing: .03em; overflow-wrap: anywhere; }
+  #cardMeta { font-size: 13px; line-height: 1.7; opacity: .75; padding-bottom: 10px; border-bottom: 1px solid var(--rule); font-variant-numeric: tabular-nums; }
+  #cardList { list-style: none; margin: 0; padding: 4px 0; overflow-y: auto; flex: 1; scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }
+  #cardList li { border-bottom: 1px dotted #cdbfa6aa; }
+  .row { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 14px 44px 1fr; gap: 8px; align-items: center;
+    width: 100%; padding: 6px 2px; font-size: 13.5px; cursor: pointer; }
+  .row:hover, .row:focus-visible { background: #f3ead4; }
+  .row i { width: 12px; height: 7px; border-radius: 0 60% 0 60%; transform: rotate(-20deg); }
+  .row time { font-size: 12px; opacity: .55; font-variant-numeric: tabular-nums; }
+  .row span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  li.unborn .row { opacity: .4; }
+  li.sel .row { background: #f3ead4; }
+  li.sel .row span { white-space: normal; overflow-wrap: anywhere; font-weight: 600; }
+  .detail { padding: 4px 2px 12px 24px; font-size: 12.5px; line-height: 1.75; animation: unfold .35s; }
+  .detail .when { opacity: .7; font-variant-numeric: tabular-nums; }
+  .detail .gear { color: var(--hot); letter-spacing: .1em; }
+  .files { margin-top: 6px; font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; }
+  .files .file span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+  .files b { font-weight: normal; color: #3f7f4a; } .files s { text-decoration: none; color: #b5482e; }
+  .files em { font-style: normal; opacity: .55; }
+  .files .file { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 1fr auto auto; gap: 8px; width: 100%; padding: 1px 0; }
+  .files .file.has { cursor: pointer; border-bottom: 1px dotted transparent; }
+  .files .file.has:hover, .files .file.has:focus-visible, .files .file.open { background: #f3ead4; border-bottom-color: var(--rule); }
+  .files .file.has span::before { content: "❧ "; color: var(--hot); opacity: .7; }
+  /* 一頁抄下來的 diff：淡墨行號、綠墨是添上的、紅墨是劃掉的 */
+  .diff { margin: 4px 0 10px; max-height: 46vh; overflow: auto; background: #fbf5e6; border: 1px solid #cdbfa688; border-left: 3px double var(--rule);
+    font-size: 11.5px; line-height: 1.6; scrollbar-width: thin; scrollbar-color: var(--rule) transparent; animation: unfold .35s; }
+  .diff > div { display: grid; grid-template-columns: 34px 34px 14px 1fr; width: max-content; min-width: 100%; white-space: pre; box-sizing: border-box; }
+  .diff i { font-style: normal; text-align: right; padding-right: 6px; opacity: .38; user-select: none; }
+  .diff u { text-decoration: none; text-align: center; }
+  .diff .add { background: #e3edcf; } .diff .add u { color: #3f7f4a; }
+  .diff .del { background: #f6ddd2; color: #8a5a4c; } .diff .del u { color: #b5482e; }
+  .diff .del span { text-decoration: line-through; text-decoration-color: #b5482e55; }
+  .diff .hunk { display: block; padding: 3px 10px; font-family: "Noto Serif TC", "Songti TC", "PMingLiU", serif; letter-spacing: .1em; opacity: .6;
+    border-top: 1px dashed var(--rule); border-bottom: 1px dashed var(--rule); background: #f3ead4; }
+  .diff .hunk:first-child { border-top: 0; }
+  .diff .more { display: block; padding: 3px 10px; opacity: .55; font-family: "Noto Serif TC", "Songti TC", "PMingLiU", serif; }
+  .turn { all: unset; display: block; box-sizing: border-box; width: 100%; padding: 4px 10px; cursor: pointer; opacity: .7;
+    font-family: "Noto Serif TC", "Songti TC", "PMingLiU", serif; font-size: 12px; letter-spacing: .08em; border-top: 1px dashed var(--rule); }
+  .turn:hover, .turn:focus-visible { background: #f3ead4; opacity: 1; }
+  .files em.static { display: block; margin-top: 6px; font-family: "Noto Serif TC", "Songti TC", "PMingLiU", serif; }
+  li.cur .row, .files .file.cur { box-shadow: inset 3px 0 0 var(--hot); }   /* 鍵盤游標 */
+  #card.wide { width: var(--widew); }
+  #cardFoot { font-size: 11.5px; letter-spacing: .12em; opacity: .45; padding-top: 8px; }
+  @keyframes unfold { from { opacity: 0; transform: translateY(-4px); } }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="name"></div>
+<div id="season"></div>
+<div id="story"><div id="date"></div><div id="subj"></div></div>
+<div id="hint">點一根枝或一片葉子切進去看 · Esc 退一層 · 空白鍵 暫停 · R 重播 · E 直接長完</div>
+<div id="tip"></div>
+<aside id="card"><div id="cardKind"></div><h2 id="cardTitle"></h2><div id="cardMeta"></div><ol id="cardList"></ol><div id="cardFoot">j k 移動 · Enter 進入 · q 或 Esc 退一層</div></aside>
+<script>
+const DATA = /*__DATA__*/null;
+
+/* ───────────── 改裝區：想改外觀，改這裡 ───────────── */
+
+const LOOK = {
+  height: 760,               // 一棵大樹的最終高度（世界座標）；提交少的 repo 會自動長成比較矮的小樹
+  seconds: null,                // 生長總秒數；null = 依提交數自動決定
+  bark: '#4a3728',
+  petal: '#f4c4d0',
+  flag: '#c8442f',
+  seasons: {                    // 月份決定葉色與紙色
+    spring: { mark: '春', paper: '#f1eedc', leaf: ['#b9d877', '#7fb85a'] },
+    summer: { mark: '夏', paper: '#ecf0da', leaf: ['#5aa457', '#2f7a4a'] },
+    autumn: { mark: '秋', paper: '#f5e8d3', leaf: ['#e3a733', '#c5502c'] },
+    winter: { mark: '冬', paper: '#e7edee', leaf: ['#a7c6be', '#6f9aa0'] },
+  },
+  kinds: { merged: '開過花的枝 · 已合併', open: '結苞的枝 · 還沒合併', sprig: '主幹上的小枝' },   // 標本籤上的分類
+};
+
+// 裝備：提交符合 when 就掛上去。要加新的，這裡加一條，再到下面的 DRAW 加同名的畫法。
+const GEAR = [
+  { id: 'fall',    name: '落葉',   when: c => /revert|還原|回退/i.test(c.s) },          // 這片葉子會掉下來
+  { id: 'bandage', name: '包紮',   when: c => /\bfix|bug|修正|修復/i.test(c.s) },       // 枝上纏一圈繃帶
+  { id: 'note',    name: '紙條',   when: c => /\bdocs?\b|readme|文件/i.test(c.s) },     // 掛一張小紙條
+  { id: 'lantern', name: '小燈',   when: c => /\btest|測試/i.test(c.s) },               // 掛一盞小燈
+  { id: 'firefly', name: '螢火蟲', when: c => c.hour < 5 },                             // 凌晨的提交有螢火蟲
+];
+
+/* ───────────── 以下是樹怎麼長 ───────────── */
+
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const rad = d => d * Math.PI / 180;
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const css = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
+const rnd = (h, k = 0) => (parseInt(h.slice(k * 4, k * 4 + 8), 16) % 100003) / 100003;
+const easeOut = x => 1 - Math.pow(1 - x, 3);
+const easeBack = x => 1 + 2.4 * Math.pow(x - 1, 3) + 1.4 * Math.pow(x - 1, 2);
+const seasonOf = m => m >= 3 && m <= 5 ? 'spring' : m >= 6 && m <= 8 ? 'summer' : m >= 9 && m <= 11 ? 'autumn' : 'winter';
+const day = d => `${d.slice(0, 4)} 年 ${+d.slice(5, 7)} 月 ${+d.slice(8, 10)} 日`;
+
+if (!DATA) {
+  document.body.innerHTML = '<p id="empty">這是 gitree 的樣板。在任何 git 資料夾裡打 <code>gitree</code>，樹就會長出來。</p>';
+} else {
+  main();
+}
+
+function main() {
+  const C = DATA.commits;
+  const LIVE = DATA.live === true;      // 由 gitree 開著的頁面可以再問 diff；匯出的靜態檔不行
+  const M = C.length;
+  const scale = clamp(Math.log2(M + 1) / 8, 0.3, 1);   // 提交少就長成小樹，葉子大小不變
+  const H = LOOK.height * scale;
+  const girth = Math.pow(scale, 1.6);                   // 小樹的樹幹細一點
+  const index = new Map(C.map((c, i) => [c.h, i]));
+  const tagAt = new Map(DATA.tags.map(t => [t.h, t.name]));
+
+  C.forEach((c, i) => {
+    c.i = i;
+    c.P = c.p.map(h => index.get(h)).filter(x => x !== undefined);
+    c.month = +c.d.slice(5, 7);
+    c.hour = +c.d.slice(11, 13);
+    c.season = seasonOf(c.month);
+    c.gear = new Set(GEAR.filter(g => g.when(c)).map(g => g.id));
+    c.tag = tagAt.get(c.h);
+    c.limb = null;
+    const [a, b] = LOOK.seasons[c.season].leaf.map(rgb);
+    c.col = mix(a, b, rnd(c.h, 1));
+    c.len = clamp(17 + 9 * Math.log10(1 + c.c), 17, 46);   // 改動越多，葉子越大
+  });
+
+  /* 1. 把提交圖拆成樹幹與枝條 */
+
+  const limbs = [];
+  function walk(tip, kind, mergeAt) {
+    if (tip === undefined || C[tip].limb) return;
+    const list = [];
+    let k = tip;
+    while (k !== undefined && !C[k].limb) { list.push(k); k = C[k].P[0]; }
+    list.reverse();
+    const limb = { commits: list, fork: k, kind, mergeAt };
+    for (let j = 0; j < list.length; j++) { C[list[j]].limb = limb; C[list[j]].pos = j; }
+    limbs.push(limb);
+  }
+  let drained = 0;
+  function drain() {
+    for (; drained < limbs.length; drained++)
+      for (const ci of limbs[drained].commits)
+        for (const p of C[ci].P.slice(1)) walk(p, 'merged', ci);
+  }
+  walk(index.get(DATA.trunk) ?? M - 1, 'trunk'); drain();
+  for (const t of DATA.tips) { walk(index.get(t.h), 'open'); drain(); }
+  for (let i = M - 1; i >= 0; i--) if (!C[i].limb) { walk(i, 'open'); drain(); }
+
+  const trunk = limbs[0];
+  const N = trunk.commits.length;
+  // 樹幹上的高度：一半看第幾次提交，一半看真實日期。
+  // 所以沒在提交的那幾個月，樹幹上會留下一段比較空的地方。
+  const stamp = ci => Date.parse(C[ci].d);
+  const t0 = stamp(trunk.commits[0]), span = Math.max(1, stamp(trunk.commits[N - 1]) - t0);
+  const tOf = pos => {
+    const byCount = N > 1 ? pos / (N - 1) : 1;
+    const byDate = clamp((stamp(trunk.commits[Math.round(clamp(pos, 0, N - 1))]) - t0) / span, 0, 1);
+    return 0.22 + 0.75 * (0.5 * byCount + 0.5 * byDate);
+  };
+  const X = t => (60 * Math.sin(t * 2.4 + 0.6) * t - 20 * t) * scale;
+  const Y = t => H * t;
+
+  /* 2. 每條枝的位置、方向、長度 */
+
+  const boughs = [];
+  const forks = new Set();
+  for (const l of limbs.slice(1)) {
+    const b = { kind: l.kind, commits: l.commits, mergeAt: l.mergeAt, parent: null, kids: 0 };
+    const f = l.fork === undefined ? null : C[l.fork];
+    if (!f) b.at = 0.06;
+    else if (f.limb === trunk) { b.at = tOf(f.pos); forks.add(f.pos); }
+    else { b.parent = f.limb.bough; b.at = (f.pos + 1) / f.limb.commits.length; }
+    l.bough = b;
+    boughs.push(b);
+  }
+  // 樹幹上自己的提交，每幾個長成一根小枝。沒有別的枝時，小枝就是整個樹冠，所以長一點。
+  const lone = boughs.length === 0;
+  const chunk = clamp(Math.round(N / 90), Math.min(5, Math.ceil(N / 6)), 40);   // 提交很少時一片葉一根枝，很多時一根枝掛多一點
+  let run = null;
+  trunk.commits.forEach((ci, pos) => {
+    if (!run || run.commits.length >= chunk || forks.has(pos - 1)) {
+      run = { kind: 'sprig', commits: [], parent: null, at: tOf(pos), kids: 0 };
+      boughs.push(run);
+    }
+    run.commits.push(ci);
+  });
+
+  // 樹冠輪廓：低處的枝最長，越往樹頂越短
+  const envelope = t => {
+    const s = clamp((t - 0.02) / 0.98, 0, 1);
+    return (60 + 520 * Math.pow(s, 0.6) * Math.pow(1 - s, 1.3) / 0.306) * scale;
+  };
+  boughs.filter(b => !b.parent).sort((a, b) => a.at - b.at).forEach((b, i) => {
+    const phi = i * 2.39996 + 0.5;
+    const side = Math.cos(phi);
+    const n = b.commits.length;
+    const size = b.kind === 'sprig' ? Math.min(0.95, 0.45 + 0.05 * n) * (lone ? 1.35 : 1) : 0.65 + 0.35 * Math.min(1, Math.log2(n + 1) / 5);
+    b.depth = Math.sin(phi);
+    b.theta = side * (rad(78) - rad(26) * b.at) + (rnd(C[b.commits[0]].h, 2) - 0.5) * 0.2;
+    b.L = Math.max(34, envelope(b.at) * size * (0.42 + 0.58 * Math.abs(side)));
+  });
+  for (const b of boughs) {
+    if (!b.parent) continue;
+    const p = b.parent;
+    const n = b.commits.length;
+    const sign = p.kids++ % 2 ? -1 : 1;
+    b.depth = p.depth;
+    b.theta = p.theta + sign * rad(30 + 20 * rnd(C[b.commits[0]].h, 2));
+    b.L = Math.max(26, p.L * (0.32 + 0.2 * Math.min(1, Math.log2(n + 1) / 3)));
+  }
+  const order = [...boughs.filter(b => !b.parent), ...boughs.filter(b => b.parent)];
+  boughs.forEach((b, id) => {
+    b.id = id;
+    b.n = b.commits.length;
+    b.birth = b.commits[0];
+    b.phase = rnd(C[b.birth].h, 3) * 6.28;
+    b.commits.forEach((ci, j) => {
+      const c = C[ci];
+      c.B = b;
+      c.fr = (j + 1) / (b.n + 0.25);
+      c.side = j % 2 ? 1 : -1;
+      c.spread = rad(34 + 30 * rnd(c.h, 4));
+      c.phase = rnd(c.h, 5) * 6.28;
+    });
+  });
+
+  /* 3. 畫布與鏡頭 */
+
+  const cv = $('c');
+  const ctx = cv.getContext('2d');
+  let vw = 0, vh = 0, dpr = 1, cardW = 380, wideW = 700;
+  function resize() {
+    dpr = window.devicePixelRatio || 1;
+    vw = innerWidth; vh = innerHeight;
+    cv.width = vw * dpr; cv.height = vh * dpr;
+    cardW = Math.round(clamp(vw * 0.42, 280, 400));
+    wideW = Math.round(Math.max(cardW, Math.min(720, vw * 0.64)));          // 看 diff 時標本籤攤開成一頁
+    document.body.style.setProperty('--cardw', cardW + 'px');
+    document.body.style.setProperty('--widew', wideW + 'px');
+  }
+  addEventListener('resize', resize);
+  resize();
+
+  // 紙的顆粒
+  const grain = document.createElement('canvas');
+  grain.width = grain.height = 160;
+  const gctx = grain.getContext('2d');
+  for (let i = 0; i < 2600; i++) {
+    gctx.fillStyle = `rgba(70,52,34,${Math.random() * 0.07})`;
+    gctx.fillRect(Math.random() * 160, Math.random() * 160, 1 + Math.random() * 1.6, 1);
+  }
+  const paper = ctx.createPattern(grain, 'repeat');
+
+  const DUR = LOOK.seconds ?? clamp(M * 0.05, 18, 60);
+  let playing = true, A = 0, lastW = 0, prevW = 0, cur = 0, trunkTop = 0;
+  let cam = { s: 3, x: 0, y: 0, ax: innerWidth / 2, ay: innerHeight * 0.9 };
+  let bg = rgb(LOOK.seasons[C[0].season].paper);
+  let mouse = null, veil = 0, snap = 0;   // snap：直接長完時，鏡頭和枝條不慢慢追，直接到位
+  let focus = null;          // 切進去看的那根枝：{ b, c, f }，c 是選中的葉子（提交）或 null，f 是攤開 diff 的第幾個檔案或 null
+  let glow = -1;             // 滑鼠停在標本籤哪一列，樹上那片葉子跟著亮
+  const hits = [], bhits = [];
+
+  function reset() {
+    A = 0; cur = 0; trunkTop = 0;
+    for (const b of boughs) b.gs = 0;
+    for (const c of C) c.bt = undefined;
+  }
+  reset();
+
+  function nearest(list, x, y, r) {
+    let best = -1, bestD = r * r;
+    for (let i = 0; i < list.length; i += 3) {
+      const d = (list[i] - x) ** 2 + (list[i + 1] - y) ** 2;
+      if (d < bestD) { bestD = d; best = list[i + 2]; }
+    }
+    return best;
+  }
+
+  addEventListener('keydown', e => {
+    if (cardKey(e)) return e.preventDefault();
+    if (e.code === 'Escape') back();
+    if (e.code === 'Space') { playing = !playing; e.preventDefault(); }
+    if (e.code === 'KeyR') { close(); reset(); playing = true; }
+    if (e.code === 'KeyE') { A = DUR + 2; snap = 3; }
+  });
+  if (location.hash === '#end') { A = DUR + 2; snap = 3; }
+  cv.addEventListener('click', e => {
+    const leaf = nearest(hits, e.clientX, e.clientY, 16);
+    if (leaf >= 0) return open(C[leaf].B, C[leaf]);
+    const bough = nearest(bhits, e.clientX, e.clientY, 11);
+    if (bough >= 0) return open(boughs[bough], null);
+    if (focus) close(); else playing = !playing;
+  });
+  cv.addEventListener('mousemove', e => { mouse = [e.clientX, e.clientY]; });
+  cv.addEventListener('mouseleave', () => { mouse = null; });
+
+  $('name').textContent = DATA.total > M ? `${DATA.name} · 最近 ${M} 次提交` : DATA.name;
+
+  /* 3½. 標本籤：一根枝的內容，和每片葉子的內容 */
+
+  function titleOf(b) {
+    if (b.kind === 'merged') return C[b.mergeAt].s;
+    if (b.kind === 'open') {
+      const tip = C[b.commits[b.n - 1]].h;
+      return DATA.tips.filter(t => t.h === tip).map(t => t.name).join('、') || '沒有名字的枝';
+    }
+    const from = C[b.commits[0]].pos + 1;
+    return b.n > 1 ? `主幹 第 ${from}–${from + b.n - 1} 次提交` : `主幹 第 ${from} 次提交`;
+  }
+
+  function detailOf(c) {
+    const d = el('div', 'detail');
+    d.append(el('div', 'when', `${day(c.d)} ${c.d.slice(11, 16)} · ${c.h.slice(0, 7)} · ${c.a}`));
+    const gear = GEAR.filter(g => c.gear.has(g.id)).map(g => g.name);
+    if (c.tag) gear.unshift(`旗 ${c.tag}`);
+    if (gear.length) d.append(el('div', 'gear', gear.join(' · ')));
+    const files = el('div', 'files');
+    c.f.forEach(([path, ins, del], i) => {
+      const row = el(LIVE ? 'button' : 'div', 'file' + (LIVE ? ' has' : '') + (i === focus.f ? ' open' : '') + (focus.f === null && i === focus.fc ? ' cur' : ''));
+      row.append(el('span', '', '\u200e' + path), el('b', '', `+${ins}`), el('s', '', `−${del}`));
+      row.title = path;
+      if (LIVE) row.onclick = () => open(focus.b, c, i === focus.f ? null : i);
+      files.append(row);
+      if (LIVE && i === focus.f) files.append(diffOf(c, path));
+    });
+    if (c.m && LIVE) {
+      const all = el('button', 'turn', `還有 ${c.m} 個檔案沒列，全部列出來`);
+      all.onclick = async () => {
+        all.textContent = '去拿了…';
+        const got = await query(`/files?h=${c.h}`);
+        if (got.files) { c.f = got.files; c.m = 0; }
+        if (focus) render();
+      };
+      files.append(all);
+    } else if (c.m) files.append(el('em', '', `還有 ${c.m} 個檔案沒列`));
+    if (!c.f.length) files.append(el('em', '', c.p.length > 1 ? '這是一次合併，沒有自己的改動' : '沒有檔案改動'));
+    if (!LIVE && c.f.length) files.append(el('em', 'static', '這是匯出的靜態檔。在 repo 裡打 gitree 開啟，就能點檔案看 diff'));
+    d.append(files);
+    return d;
+  }
+
+  // 向 gitree 問東西。問不到（它已經結束了）也只是回一句話，不報錯。
+  async function query(url) {
+    try { return await (await fetch(url)).json(); }
+    catch { return { error: '問不到 gitree，它可能已經結束了' }; }
+  }
+
+  // 問過的 diff：提交 + 路徑 → { lines, more, binary, error, busy }。diff 很長時一次拿一段，再翻下一頁。
+  const pages = new Map();
+  function pageOf(c, path) {
+    const key = c.h + '\n' + path;
+    if (!pages.has(key)) { pages.set(key, { lines: [], more: 0 }); turn(c, path); }
+    return pages.get(key);
+  }
+  async function turn(c, path) {
+    const pg = pages.get(c.h + '\n' + path);
+    pg.busy = true;
+    const got = await query(`/diff?h=${c.h}&path=${encodeURIComponent(path)}&from=${pg.lines.length}`);
+    pg.busy = false;
+    if (got.error) pg.error = got.error;
+    else { pg.lines.push(...got.lines); pg.more = got.more; pg.binary = got.binary; }
+    if (focus) render();
+  }
+
+  // 一個檔案的 diff。內容全部用 textContent 放進去，不當 HTML。
+  function diffOf(c, path) {
+    const pg = pageOf(c, path);
+    const box = el('div', 'diff');
+    let a = 0, b = 0;
+    for (const line of pg.lines) {
+      const k = line[0];
+      if (k === '@') {
+        const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@ ?(.*)/.exec(line);
+        a = +m[1]; b = +m[2];
+        box.append(el('div', 'hunk', `第 ${b} 行起${m[3] ? '　' + m[3] : ''}`));
+      } else if (k === '\\') {
+        box.append(el('div', 'more', '（檔案結尾沒有換行）'));
+      } else {
+        const row = el('div', k === '+' ? 'add' : k === '-' ? 'del' : 'ctx');
+        row.append(el('i', '', k === '+' ? '' : a), el('i', '', k === '-' ? '' : b), el('u', '', k === '+' ? '+' : k === '-' ? '−' : ''), el('span', '', line.slice(1)));
+        if (k !== '+') a++;
+        if (k !== '-') b++;
+        box.append(row);
+      }
+    }
+    if (pg.busy) box.append(el('div', 'more', '翻頁中…'));
+    else if (pg.error) box.append(el('div', 'more', pg.error));
+    else if (pg.binary) box.append(el('div', 'more', '這個檔案沒有文字 diff（二進位，或只改了權限）'));
+    else if (pg.more) {
+      const next = el('button', 'turn', `還有 ${pg.more} 行，再翻一頁`);
+      next.onclick = () => { turn(c, path); render(); };
+      box.append(next);
+    }
+    return box;
+  }
+
+  function render() {
+    const { b, c } = focus;
+    const first = C[b.commits[0]], last = C[b.commits[b.n - 1]];
+    const lines = b.commits.reduce((sum, ci) => sum + C[ci].c, 0);
+    $('cardKind').textContent = LOOK.kinds[b.kind];
+    $('cardTitle').textContent = titleOf(b);
+    $('cardMeta').textContent = `${day(first.d)} → ${day(last.d)}\n${b.n} 片葉 · 改動 ${lines.toLocaleString()} 行`;
+    $('cardMeta').style.whiteSpace = 'pre-line';
+    const list = $('cardList');
+    const scrolled = list.scrollTop;
+    list.textContent = '';
+    if (!c) glow = b.commits[focus.cc];
+    b.commits.forEach((ci, n) => {
+      const k = C[ci];
+      const li = el('li', (k === c ? 'sel ' : '') + (k.i >= cur ? 'unborn ' : '') + (!c && n === focus.cc ? 'cur' : ''));
+      const row = el('button', 'row');
+      const swatch = el('i');
+      swatch.style.background = css(k.col);
+      row.append(swatch, el('time', '', `${k.d.slice(5, 7)}/${k.d.slice(8, 10)}`), el('span', '', k.s));
+      row.onclick = () => open(b, k === focus.c ? null : k, null);
+      row.onmouseenter = () => { glow = k.i; };
+      row.onmouseleave = () => { glow = -1; };
+      li.append(row);
+      if (k === c) li.append(detailOf(k));
+      list.append(li);
+    });
+    list.scrollTop = scrolled;
+    (list.querySelector('.file.open') ?? list.querySelector('.cur') ?? list.querySelector('.sel'))?.scrollIntoView({ block: 'nearest' });
+    list.querySelector('.diff')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  function open(b, c, f = null) {
+    // cc、fc：鍵盤游標停在第幾個提交、第幾個檔案
+    const cc = c ? b.commits.indexOf(c.i) : focus && focus.b === b ? focus.cc : 0;
+    const fc = f ?? (focus && focus.c === c ? focus.fc : 0);
+    focus = { b, c, f, cc, fc };
+    render();
+    $('card').classList.add('on');
+    $('card').classList.toggle('wide', f !== null);
+    document.body.classList.add('cut');
+    document.body.classList.toggle('deep', f !== null);
+  }
+  function close() {
+    focus = null; glow = -1;
+    $('card').classList.remove('on', 'wide');
+    document.body.classList.remove('cut', 'deep');
+  }
+  // Esc 一層一層退：diff → 提交 → 枝 → 整棵樹
+  function back() {
+    if (!focus) return;
+    if (focus.f !== null) open(focus.b, focus.c, null);
+    else if (focus.c) open(focus.b, null);
+    else close();
+  }
+
+  // 標本籤的鍵盤：j k 或上下鍵移動、Enter 進入、g 回頂、Ctrl-d Ctrl-u 或 PgDn PgUp 捲動、q 退一層。有處理就回傳 true。
+  function cardKey(e) {
+    if (!focus) return false;
+    const list = $('cardList'), diff = list.querySelector('.diff');
+    const pane = diff && diff.scrollHeight > diff.clientHeight ? diff : list;
+    const step = e.key === 'j' || e.key === 'ArrowDown' ? 1 : e.key === 'k' || e.key === 'ArrowUp' ? -1 : 0;
+    const leap = e.key === 'PageDown' || (e.ctrlKey && e.key === 'd') ? 1 : e.key === 'PageUp' || (e.ctrlKey && e.key === 'u') ? -1 : 0;
+    if (leap) pane.scrollTop += leap * pane.clientHeight * (e.ctrlKey ? 0.5 : 0.9);
+    else if (e.ctrlKey || e.altKey || e.metaKey) return false;
+    else if (e.key === 'q') back();
+    else if (focus.f !== null) {                      // 在 diff 裡：捲動
+      if (step) pane.scrollTop += step * 37;
+      else if (e.key === 'g') pane.scrollTop = 0;
+      else return false;
+    } else if (focus.c) {                             // 在一個提交裡：游標在檔案之間
+      const n = focus.c.f.length;
+      if (step && n) { focus.fc = clamp(focus.fc + step, 0, n - 1); render(); }
+      else if (e.key === 'g') { focus.fc = 0; render(); }
+      else if (e.key === 'Enter' && LIVE && n) open(focus.b, focus.c, focus.fc);
+      else return false;
+    } else {                                          // 在一根枝上：游標在提交之間
+      if (step) { focus.cc = clamp(focus.cc + step, 0, focus.b.n - 1); render(); }
+      else if (e.key === 'g') { focus.cc = 0; render(); }
+      else if (e.key === 'Enter') open(focus.b, C[focus.b.commits[focus.cc]]);
+      else return false;
+    }
+    return true;
+  }
+
+  function point(b, f) {
+    const l = b.len, a = b.th, a2 = a * 0.72;
+    const x1 = b.bx + Math.sin(a) * l * 0.5, y1 = b.by + Math.cos(a) * l * 0.5;
+    const x2 = x1 + Math.sin(a2) * l * 0.5, y2 = y1 + Math.cos(a2) * l * 0.5;
+    const u = 1 - f;
+    return [
+      u * u * b.bx + 2 * u * f * x1 + f * f * x2,
+      u * u * b.by + 2 * u * f * y1 + f * f * y2,
+      2 * u * (x1 - b.bx) + 2 * f * (x2 - x1),
+      2 * u * (y1 - b.by) + 2 * f * (y2 - y1),
+    ];
+  }
+
+  /* 4. 裝備的畫法（世界座標，y 朝上） */
+
+  const DRAW = {
+    bandage(c, x, y, tx, ty, w) {
+      const m = Math.hypot(tx, ty) || 1;
+      ctx.strokeStyle = '#e9dfc6'; ctx.lineWidth = w + 1.8; ctx.lineCap = 'butt';
+      ctx.beginPath(); ctx.moveTo(x - tx / m * 2, y - ty / m * 2); ctx.lineTo(x + tx / m * 2, y + ty / m * 2); ctx.stroke();
+      ctx.lineCap = 'round';
+    },
+    note(c, x, y, tx, ty, w, W) {
+      const sw = Math.sin(W * 1.7 + c.phase) * 3;
+      ctx.strokeStyle = 'rgba(60,45,30,.5)'; ctx.lineWidth = 0.5;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + sw, y - 14); ctx.stroke();
+      ctx.fillStyle = '#fbf4e2'; ctx.strokeStyle = 'rgba(60,45,30,.4)';
+      ctx.fillRect(x + sw - 4, y - 25, 8, 11); ctx.strokeRect(x + sw - 4, y - 25, 8, 11);
+    },
+    lantern(c, x, y, tx, ty, w, W) {
+      const sw = Math.sin(W * 1.4 + c.phase) * 2.5;
+      ctx.strokeStyle = 'rgba(60,45,30,.5)'; ctx.lineWidth = 0.5;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + sw, y - 11); ctx.stroke();
+      ctx.fillStyle = 'rgba(240,162,58,.2)'; ctx.beginPath(); ctx.arc(x + sw, y - 15, 10, 0, 6.3); ctx.fill();
+      ctx.fillStyle = '#f0a23a'; ctx.beginPath(); ctx.arc(x + sw, y - 15, 4.2, 0, 6.3); ctx.fill();
+    },
+    firefly(c, x, y, tx, ty, w, W) {
+      const fx = x + Math.cos(W * 0.8 + c.phase) * 15, fy = y + Math.sin(W * 1.1 + c.phase) * 11;
+      const a = 0.35 + 0.65 * Math.max(0, Math.sin(W * 2.1 + c.phase * 3));
+      ctx.fillStyle = `rgba(255,226,120,${a * 0.25})`; ctx.beginPath(); ctx.arc(fx, fy, 6, 0, 6.3); ctx.fill();
+      ctx.fillStyle = `rgba(255,236,150,${a})`; ctx.beginPath(); ctx.arc(fx, fy, 1.7, 0, 6.3); ctx.fill();
+    },
+  };
+
+  function pennant(x, y, W, size = 1) {
+    const wave = Math.sin(W * 3 + x) * 2.5 * size;
+    ctx.strokeStyle = LOOK.bark; ctx.lineWidth = 1.1 * size;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 26 * size); ctx.stroke();
+    ctx.fillStyle = LOOK.flag;
+    ctx.beginPath(); ctx.moveTo(x, y + 26 * size); ctx.lineTo(x + 17 * size, y + 20 * size + wave); ctx.lineTo(x, y + 15 * size); ctx.fill();
+  }
+
+  function blossom(x, y, s, W, ph) {
+    ctx.fillStyle = LOOK.petal;
+    for (let k = 0; k < 5; k++) {
+      const a = k * 1.2566 + ph + Math.sin(W + ph) * 0.1;
+      ctx.beginPath(); ctx.arc(x + Math.cos(a) * 5 * s, y + Math.sin(a) * 5 * s, 4.2 * s, 0, 6.3); ctx.fill();
+    }
+    ctx.fillStyle = '#e8b54a'; ctx.beginPath(); ctx.arc(x, y, 2.4 * s, 0, 6.3); ctx.fill();
+  }
+
+  // ring：被選中或被指到的葉子，描一圈紅邊
+  function leafShape(x, y, ang, len, col, alpha, ring) {
+    ctx.save();
+    ctx.translate(x, y); ctx.rotate(ang);
+    ctx.globalAlpha = alpha; ctx.fillStyle = col;
+    ctx.beginPath(); ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(len * 0.45, len * 0.34, len, 0);
+    ctx.quadraticCurveTo(len * 0.45, -len * 0.34, 0, 0);
+    ctx.fill();
+    if (ring) { ctx.strokeStyle = LOOK.flag; ctx.lineWidth = 1.6; ctx.stroke(); }
+    ctx.fillStyle = 'rgba(255,255,255,.13)';               // 向光的那半片亮一點
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(len * 0.45, len * 0.34, len, 0); ctx.fill();
+    ctx.strokeStyle = 'rgba(40,50,30,.22)'; ctx.lineWidth = 0.6;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(len * 0.85, 0); ctx.stroke();
+    ctx.restore();
+  }
+
+  /* 5. 每一格 */
+
+  function frame(now) {
+    const W = now / 1000;
+    const dt = Math.min(0.05, W - lastW || 0);
+    lastW = W;
+    if (playing) A += dt;
+    const k = snap-- > 0 ? 1 : 1 - Math.exp(-Math.min(2, W - prevW || 0) * 4);   // 分頁被降速時也追得上
+    prevW = W;
+    cur = M * Math.pow(clamp((A - 1.6) / DUR, 0, 1), 1.5);
+    const wind = Math.sin(W * 0.7) * 0.5 + Math.sin(W * 1.9 + 1) * 0.3;
+
+    // 樹幹長到哪
+    let nb = 0;
+    while (nb < N && trunk.commits[nb] < cur) nb++;
+    trunkTop += ((nb ? tOf(nb - 1) + 0.02 : 0) - trunkTop) * k;
+    const TX = t => X(t) + wind * 7 * t * t * scale;
+
+    // 每條枝的當下形狀
+    let minX = -60, maxX = 60, maxY = Y(trunkTop) + 60;
+    for (const b of order) {
+      b.on = cur > b.birth;
+      let born = 0;
+      while (born < b.n && b.commits[born] < cur) born++;
+      b.gs += ((b.on ? 0.18 + 0.82 * born / b.n : 0) - b.gs) * k;
+      if (!b.on && b.gs < 0.01) continue;
+      b.len = b.L * b.gs;
+      b.th = b.theta + (wind * 0.035 + Math.sin(W * 1.3 + b.phase) * 0.012) * (0.4 + (b.parent ? 1 : b.at));
+      if (b.parent) { const p = point(b.parent, b.at); b.bx = p[0]; b.by = p[1]; }
+      else { b.bx = TX(b.at); b.by = Y(b.at); }
+      const tip = point(b, 1);
+      minX = Math.min(minX, tip[0]); maxX = Math.max(maxX, tip[0]); maxY = Math.max(maxY, tip[1]);
+    }
+
+    // 鏡頭：平常跟著樹長大慢慢拉遠；切進一根枝時推近，把那根枝放在標本籤左邊的正中間
+    const groundY = vh - 118;                               // 地面留在左下角那兩行字的上方，不劃過它
+    let want = { s: Math.min((groundY - 50) / (maxY + 60), vw * 0.9 / (maxX - minX + 160), 3), x: (minX + maxX) / 2, y: 0, ax: vw / 2, ay: groundY };
+    if (focus) {
+      const b = focus.b, base = point(b, 0), tip = point(b, 1), mid = point(b, 0.5);
+      const xs = [base[0], mid[0], tip[0]], ys = [base[1], mid[1], tip[1]];
+      const bw = Math.max(...xs) - Math.min(...xs) + 110, bh = Math.max(...ys) - Math.min(...ys) + 110;
+      const room = vw - (focus.f !== null ? wideW : cardW) - 52;
+      want = { s: Math.min(Math.max(room, 120) * 0.85 / bw, vh * 0.7 / bh, 5), x: (Math.max(...xs) + Math.min(...xs)) / 2,
+        y: (Math.max(...ys) + Math.min(...ys)) / 2, ax: room / 2, ay: vh / 2 };
+    }
+    for (const key in want) cam[key] += (want[key] - cam[key]) * (k === 1 ? 1 : k * 0.6);
+    veil += ((focus ? 1 : 0) - veil) * k * 0.7;
+    const gy = cam.ay + cam.y * cam.s;
+    const ox = cam.ax - cam.x * cam.s;
+    const world = () => ctx.setTransform(cam.s * dpr, 0, 0, -cam.s * dpr, ox * dpr, gy * dpr);
+
+    // 紙色跟著季節
+    const latest = C[clamp(Math.ceil(cur) - 1, 0, M - 1)];
+    bg = mix(bg, rgb(LOOK.seasons[latest.season].paper), k * 0.4);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = css(bg); ctx.fillRect(0, 0, vw, vh);
+    ctx.fillStyle = paper; ctx.fillRect(0, 0, vw, vh);
+    world();
+    ctx.lineCap = 'round';
+
+    // 地面、樹影與種子
+    ctx.fillStyle = 'rgba(59,47,37,.07)';
+    ctx.beginPath(); ctx.ellipse((minX + maxX) / 2, -3, (maxX - minX) * 0.42 * Math.min(1, trunkTop * 3), 7 * scale, 0, 0, 6.3); ctx.fill();
+    ctx.strokeStyle = 'rgba(59,47,37,.35)'; ctx.lineWidth = 1.4 / cam.s;
+    ctx.beginPath(); ctx.moveTo(-6000, 0); ctx.lineTo(6000, 0); ctx.stroke();
+    if (trunkTop < 0.1) {
+      ctx.globalAlpha = 1 - trunkTop / 0.1;
+      ctx.fillStyle = '#6b4a2f'; ctx.beginPath(); ctx.ellipse(X(0), 4, 7, 4.5, 0.3, 0, 6.3); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
+    hits.length = 0; bhits.length = 0;
+    const barkFar = css(mix(rgb(LOOK.bark), bg, 0.5));
+
+    function drawBough(b, back) {
+      const w0 = (1.5 + 6.5 * b.L / 400) * (0.5 + 0.5 * b.gs) * (b.kind === 'sprig' ? 0.7 : 1);
+      ctx.strokeStyle = back ? barkFar : LOOK.bark;
+      let p = point(b, 0);
+      for (let s = 1; s <= 10; s++) {
+        const q = point(b, s / 10);
+        ctx.lineWidth = Math.max(0.8, w0 * (1 - s / 11));
+        ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke();
+        bhits.push(ox + q[0] * cam.s, gy - q[1] * cam.s, b.id, ox + (p[0] + q[0]) / 2 * cam.s, gy - (p[1] + q[1]) / 2 * cam.s, b.id);
+        p = q;
+      }
+      b.w0 = w0;
+    }
+
+    function drawLeaves(b, back) {
+      for (let j = 0; j < b.n; j++) {
+        const c = C[b.commits[j]];
+        if (c.i >= cur) break;
+        if (c.bt === undefined) c.bt = k === 1 ? W - 9 : W;   // 直接長完時，葉子也直接是長好的
+        const age = W - c.bt;
+        const [x, y, tx, ty] = point(b, c.fr);
+        const grow = easeBack(clamp(age / 0.9, 0, 1));
+        const open = easeOut(clamp(age / 1.5, 0, 1));
+        const along = Math.atan2(tx, ty);
+        let lx = x, ly = y;
+        let ang = along + c.side * c.spread * open + Math.sin(W * 3 + c.phase) * 0.12 + wind * 0.08;
+        let col = back ? mix(c.col, bg, 0.4) : c.col;
+
+        if (c.gear.has('bandage')) DRAW.bandage(c, x, y, tx, ty, b.w0 * (1 - c.fr));
+        if (c.gear.has('fall')) {
+          const u = clamp((age - 1.8) / 4.5, 0, 1);
+          if (u > 0) {
+            const e = u * u * (3 - 2 * u);
+            const landX = x + (rnd(c.h, 6) - 0.5) * 160;
+            lx = x + (landX - x) * e + Math.sin(u * 9.4) * 26 * (1 - u);
+            ly = y + (3 - y) * e;
+            ang += u * 7 * c.side;
+            col = mix(col, [150, 110, 70], e);
+          }
+        }
+        const ring = c.i === glow || (focus && focus.c === c);
+        leafShape(lx, ly, Math.PI / 2 - ang, c.len * grow, css(col), back ? 0.8 : 0.95, ring);
+        for (const g of c.gear) if (g !== 'bandage' && DRAW[g]) DRAW[g](c, x, y, tx, ty, b.w0, W);
+        if (c.tag) pennant(x, y, W, 0.6);
+        const hl = c.len * grow * 0.5;                        // 點得到的位置在葉片正中間
+        hits.push(ox + (lx + Math.sin(ang) * hl) * cam.s, gy - (ly + Math.cos(ang) * hl) * cam.s, c.i);
+      }
+      // 枝梢：合併過的開花，還沒合併的結苞
+      if (b.kind === 'sprig' || b.commits[b.n - 1] >= cur) return;
+      const tip = point(b, 1);
+      if (b.kind === 'merged' && b.mergeAt < cur) {
+        const m = C[b.mergeAt];
+        if (m.bt === undefined) m.bt = k === 1 ? W - 9 : W;
+        blossom(tip[0], tip[1], easeBack(clamp((W - m.bt) / 1.2, 0, 1)), W, b.phase);
+      } else {
+        ctx.fillStyle = LOOK.petal;
+        ctx.beginPath(); ctx.ellipse(tip[0], tip[1], 2.6, 4.2, -b.th, 0, 6.3); ctx.fill();
+      }
+    }
+
+    function layer(back) {
+      const mine = order.filter(b => b.depth < 0 === back && b.gs >= 0.01);
+      for (const b of mine) drawBough(b, back);
+      for (const b of mine) drawLeaves(b, back);
+    }
+
+    layer(true);
+
+    // 樹幹
+    if (trunkTop > 0.001) {
+      const half = t => 1.2 + (5 + 40 * trunkTop) * girth * Math.pow(Math.max(0, 1 - t / trunkTop), 0.75)
+        + 22 * girth * trunkTop * Math.pow(Math.max(0, 1 - t / 0.06), 2);
+      const steps = 60;
+      ctx.fillStyle = LOOK.bark;
+      ctx.beginPath();
+      for (let s = 0; s <= steps; s++) { const t = trunkTop * s / steps; ctx.lineTo(TX(t) - half(t), Y(t)); }
+      for (let s = steps; s >= 0; s--) { const t = trunkTop * s / steps; ctx.lineTo(TX(t) + half(t), Y(t)); }
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,240,215,.13)'; ctx.lineWidth = 1.2;
+      for (let g = 0; g < 4; g++) {
+        ctx.beginPath();
+        for (let s = 0; s <= 30; s++) {
+          const t = trunkTop * 0.85 * s / 30;
+          ctx.lineTo(TX(t) + half(t) * (-0.6 + 0.4 * g) + Math.sin(t * 40 + g) * 1.5 * scale, Y(t));
+        }
+        ctx.stroke();
+      }
+    }
+
+    layer(false);
+    if (nb === N) pennant(TX(trunkTop), Y(trunkTop) - 2, W, 1.6);   // 樹頂的旗子，上面還沒寫字
+
+    // 切進去時：整棵樹退到一層薄紙後面，只有那根枝留在紙上
+    if (veil > 0.01) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = css(bg, 0.72 * veil); ctx.fillRect(0, 0, vw, vh);
+      world();
+      if (focus && focus.b.gs >= 0.01) {
+        for (const kid of order) if (kid.parent === focus.b && kid.gs >= 0.01) { drawBough(kid, true); drawLeaves(kid, true); }
+        drawBough(focus.b, false);
+        drawLeaves(focus.b, false);
+      }
+    }
+
+    // 字
+    const done = cur >= M;
+    $('season').textContent = LOOK.seasons[latest.season].mark;
+    if (cur <= 0) { $('date').textContent = '一顆種子'; $('subj').textContent = ''; }
+    else {
+      $('date').textContent = day(latest.d);
+      $('subj').textContent = done ? summary : latest.s;
+    }
+
+    // 滑鼠指到的葉子或枝
+    const leaf = mouse ? nearest(hits, mouse[0], mouse[1], 16) : -1;
+    const tip = $('tip');
+    if (leaf >= 0) {
+      const c = C[leaf];
+      tip.textContent = `${c.d.slice(0, 10)} ${c.d.slice(11, 16)} · ${c.h.slice(0, 7)} · ${c.s}`;
+      tip.style.display = 'block';
+      tip.style.left = clamp(mouse[0] + 14, 4, vw - 380) + 'px';
+      tip.style.top = mouse[1] + 14 + 'px';
+    } else tip.style.display = 'none';
+    cv.style.cursor = leaf >= 0 || (mouse && nearest(bhits, mouse[0], mouse[1], 11) >= 0) ? 'pointer' : 'default';
+
+    requestAnimationFrame(frame);
+  }
+
+  const count = id => C.filter(c => c.gear.has(id)).length;
+  const days = Math.round((Date.parse(C[M - 1].d) - Date.parse(C[0].d)) / 864e5);
+  const summary = `${M} 片葉 · ${boughs.filter(b => b.kind === 'merged').length} 朵花 · `
+    + `${count('bandage')} 處包紮 · ${count('fall')} 片落葉 · ${count('firefly')} 隻螢火蟲 · ${days} 天`;
+
+  requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
